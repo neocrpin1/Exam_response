@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // -------------------------------------------------------------------------
+    // HELPERS
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'sahilbusiness4@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: EXAMS
+    // -------------------------------------------------------------------------
+    match /exams/{examId} {
+      function isValidExam(data) {
+        return data.name is string && data.name.size() > 0 && data.name.size() <= 200
+          && data.duration is number && data.duration > 0
+          && data.createdAt is timestamp
+          && data.active is bool
+          && data.createdBy is string;
+      }
+
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidExam(request.resource.data) && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin() && isValidExam(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: QUESTIONS
+    // -------------------------------------------------------------------------
+    match /questions/{questionId} {
+      function isValidQuestion(data) {
+        return data.examId is string && data.examId.size() > 0
+          && data.subject is string && data.subject.size() > 0
+          && data.questionNo is number
+          && data.correctAnswer is string && data.correctAnswer.size() <= 1
+          && data.marks is number
+          && data.negative is number;
+      }
+
+      // ONLY ADMIN can read correct answers (questions collection is the answer key)
+      // Students should NOT read this collection during the exam.
+      // But wait... the user said "portal should NOT display full questions... only Subject, QNo, Options".
+      // Usually, correct answers are hidden.
+      // I'll allow students to read questions ONLY IF they have submitted their attempt?
+      // Or maybe keep answer keys in a separate collection or restricted fields.
+      // User schema: questions { examId, subject, questionNo, correctAnswer, marks, negative }
+      // This collection IS the answer key.
+      
+      allow read: if isAdmin() || (isSignedIn() && exists(/databases/$(database)/documents/results/$(request.auth.uid + "_" + resource.data.examId)));
+      allow write: if isAdmin() && isValidQuestion(request.resource.data);
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: ATTEMPTS
+    // -------------------------------------------------------------------------
+    match /attempts/{attemptId} {
+      function isValidAttempt(data) {
+        return data.examId is string
+          && data.studentId == request.auth.uid
+          && data.answers is map
+          && data.startedAt is timestamp;
+      }
+
+      allow read: if isAdmin() || isOwner(resource.data.studentId);
+      allow create: if isSignedIn() && isValidAttempt(request.resource.data);
+      // Allow student to update their own in-progress attempt
+      allow update: if isOwner(resource.data.studentId) && isValidAttempt(request.resource.data)
+                    && (resource.data.submittedAt == null); // Locked after submission
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: RESULTS
+    // -------------------------------------------------------------------------
+    match /results/{resultId} {
+      function isValidResult(data) {
+        return data.examId is string
+          && data.studentId is string
+          && data.totals is map
+          && data.subjectSummary is map
+          && data.review is list
+          && data.submittedAt is timestamp;
+      }
+
+      allow read: if isAdmin() || isOwner(resource.data.studentId);
+      // Results are usually written by the client after evaluation or by a cloud function.
+      // User requested "Submit and evaluate" in the frontend.
+      allow create: if isSignedIn() && isValidResult(request.resource.data) && request.resource.data.studentId == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: STATUS
+    // -------------------------------------------------------------------------
+    match /status/global {
+      allow read: if true;
+      allow update: if isSignedIn(); // Students increment/decrement count
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "entities": {
+    "Exam": {
+      "title": "Exam",
+      "description": "Information about a specific examination.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The name of the exam." },
+        "duration": { "type": "number", "description": "Duration in minutes." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." },
+        "active": { "type": "boolean", "description": "Whether the exam is currently open for attempts." },
+        "createdBy": { "type": "string", "description": "UID of the admin who created the exam." }
+      },
+      "required": ["name", "duration", "createdAt", "active", "createdBy"]
+    },
+    "Question": {
+      "title": "Question",
+      "description": "Metadata for a question in an exam (Answer key).",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "description": "Reference to the exam document ID." },
+        "subject": { "type": "string", "description": "Subject category of the question." },
+        "questionNo": { "type": "number", "description": "Sequential number of the question." },
+        "correctAnswer": { "type": "string", "description": "The correct option (A, B, C, D)." },
+        "marks": { "type": "number", "description": "Marks awarded for correct answer." },
+        "negative": { "type": "number", "description": "Marks deducted for wrong answer." }
+      },
+      "required": ["examId", "subject", "questionNo", "correctAnswer", "marks", "negative"]
+    },
+    "Attempt": {
+      "title": "Attempt",
+      "description": "A student's ongoing or submitted exam attempt.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "description": "Reference to the exam." },
+        "studentId": { "type": "string", "description": "UID of the student." },
+        "studentName": { "type": "string", "description": "DisplayName of the student." },
+        "answers": { "type": "object", "description": "Map of questionId to selected answer." },
+        "submittedAt": { "type": "string", "format": "date-time", "description": "Submission timestamp (null if in progress)." },
+        "startedAt": { "type": "string", "format": "date-time", "description": "Start timestamp." }
+      },
+      "required": ["examId", "studentId", "answers", "startedAt"]
+    },
+    "Result": {
+      "title": "Result",
+      "description": "Calculated results and analytics for an attempt.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "description": "Reference to the exam." },
+        "studentId": { "type": "string", "description": "Reference to the student." },
+        "totals": { "type": "object", "description": "Overall stats: correct, wrong, skipped, totalMarks, accuracy." },
+        "subjectSummary": { "type": "object", "description": "Per-subject breakdown of stats." },
+        "review": { "type": "array", "description": "Detailed review per question." },
+        "submittedAt": { "type": "string", "format": "date-time", "description": "When the result was generated." }
+      },
+      "required": ["examId", "studentId", "totals", "subjectSummary", "review", "submittedAt"]
+    },
+    "AppStatus": {
+      "title": "App Status",
+      "description": "Global application state values like active users.",
+      "type": "object",
+      "properties": {
+        "activeStudents": { "type": "number", "description": "Number of students currently taking an exam." }
+      }
+    }
+  },
+  "firestore": {
+    "exams": {
+      "schema": "Exam",
+      "description": "All created exams."
+    },
+    "questions": {
+      "schema": "Question",
+      "description": "Answer keys for all exams."
+    },
+    "attempts": {
+      "schema": "Attempt",
+      "description": "Student exam attempts."
+    },
+    "results": {
+      "schema": "Result",
+      "description": "Calculated results."
+    },
+    "status/global": {
+      "schema": "AppStatus",
+      "description": "Global app metrics."
+    }
+  }
+}

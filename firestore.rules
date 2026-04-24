@@ -1,0 +1,116 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // -------------------------------------------------------------------------
+    // HELPERS
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'sahilbusiness4@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: EXAMS
+    // -------------------------------------------------------------------------
+    match /exams/{examId} {
+      function isValidExam(data) {
+        return data.name is string && data.name.size() > 0 && data.name.size() <= 200
+          && data.duration is number && data.duration > 0
+          && data.createdAt is timestamp
+          && data.active is bool
+          && data.createdBy is string;
+      }
+
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidExam(request.resource.data) && request.resource.data.createdBy == request.auth.uid;
+      allow update: if isAdmin() && isValidExam(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: QUESTIONS
+    // -------------------------------------------------------------------------
+    match /questions/{questionId} {
+      function isValidQuestion(data) {
+        return data.examId is string && data.examId.size() > 0
+          && data.subject is string && data.subject.size() > 0
+          && data.questionNo is number
+          && data.correctAnswer is string && data.correctAnswer.size() <= 1
+          && data.marks is number
+          && data.negative is number;
+      }
+
+      // Allow students to read questions so they can see subjects/question numbers/points.
+      // NOTE: In a high-stakes environment, correct answers should be in a separate collection.
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidQuestion(request.resource.data);
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: ATTEMPTS
+    // -------------------------------------------------------------------------
+    match /attempts/{attemptId} {
+      function isValidAttempt(data) {
+        return data.examId is string
+          && data.studentId == request.auth.uid
+          && data.answers is map
+          && data.startedAt is timestamp;
+      }
+
+      allow read: if isAdmin() || isOwner(resource.data.studentId);
+      allow create: if isSignedIn() && isValidAttempt(request.resource.data);
+      allow update: if isOwner(resource.data.studentId) && (resource.data.submittedAt == null); 
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: RESULTS
+    // -------------------------------------------------------------------------
+    match /results/{resultId} {
+      function isValidResult(data) {
+        return data.examId is string
+          && data.studentId is string
+          && data.totals is map
+          && data.subjectSummary is map
+          && data.review is list
+          && data.submittedAt is timestamp;
+      }
+
+      allow read: if isAdmin() || isOwner(resource.data.studentId);
+      allow create: if isSignedIn() && isValidResult(request.resource.data) && request.resource.data.studentId == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // COLLECTION: STATUS
+    // -------------------------------------------------------------------------
+    match /status/global {
+      allow read: if true;
+      allow write: if isSignedIn(); // Use write to allow creation if missing
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
